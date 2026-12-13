@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launchpad Lights</title>
+<style>
+  :root{
+    --bg:#111317; --panel:#1a1d23; --line:#2a2e37; --text:#e8eaee; --dim:#8b909c; --accent:#ff7a1a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+  header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 22px;border-bottom:1px solid var(--line);background:var(--panel)}
+  h1{font-size:16px;margin:0;letter-spacing:.04em;font-weight:600}
+  h1 span{color:var(--accent)}
+  .status{display:flex;align-items:center;gap:8px;color:var(--dim)}
+  .dot{width:10px;height:10px;border-radius:50%;background:#555}
+  .dot.on{background:#3ddc84;box-shadow:0 0 8px #3ddc84}
+  select,button,input[type=text]{background:#232730;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit}
+  button{cursor:pointer}
+  button:hover{border-color:#444a57}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#1a0d00;font-weight:600}
+  main{display:flex;gap:28px;flex-wrap:wrap;padding:26px;justify-content:center;align-items:flex-start}
+  .device{background:#0b0c0f;border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 10px 40px #0008}
+  .layout{display:grid;grid-template-columns:repeat(9,56px);grid-template-rows:repeat(9,56px);gap:8px}
+  .pad{border:none;padding:0;width:56px;height:56px;border-radius:8px;background:#1d2027;position:relative;transition:box-shadow .06s;box-shadow:inset 0 0 0 1px #0006}
+  .pad.round{border-radius:50%;width:40px;height:40px;margin:8px}
+  .pad.round-wrap{display:flex;align-items:center;justify-content:center}
+  .pad.pressed::after{content:"";position:absolute;inset:-3px;border:2px solid #fff;border-radius:inherit;opacity:.85;pointer-events:none}
+  .pad.flash{animation:fl 1s steps(1) infinite}
+  @keyframes fl{50%{filter:brightness(.15)}}
+  .gap{pointer-events:none}
+  aside{width:330px;display:flex;flex-direction:column;gap:18px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .card h2{margin:0 0 12px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);font-weight:600}
+  .palette{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+  .sw{height:40px;border-radius:8px;border:2px solid transparent;cursor:pointer;position:relative}
+  .sw:hover{filter:brightness(1.15)}
+  .sw.sel{border-color:#fff}
+  .sw.off{margin-top:8px;height:32px;background:#000;border-color:#333;color:var(--dim);font-size:12px;display:flex;align-items:center;justify-content:center}
+  .sw.off.sel{border-color:#fff;color:var(--text)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  label.chk{display:flex;gap:8px;align-items:center;color:var(--text);margin-top:8px;cursor:pointer}
+  .hint{color:var(--dim);font-size:12px;margin-top:8px}
+  #log{font:12px ui-monospace,Menlo,Consolas,monospace;color:var(--dim);max-height:90px;overflow:auto;white-space:pre-wrap}
+  .warn{color:#ffb86b}
+</style>
+</head>
+<body>
+<header>
+  <h1>LAUNCHPAD <span>LIGHTS</span></h1>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Not connected</span></div>
+  <div class="row" style="margin-left:auto">
+    <label>Output <select id="outSel"></select></label>
+    <label>Input <select id="inSel"></select></label>
+    <button id="connectBtn" class="primary">Connect</button>
+  </div>
+</header>
+
+<main>
+  <div class="device"><div class="layout" id="layout"></div></div>
+
+  <aside>
+    <div class="card">
+      <h2>Colour</h2>
+      <div class="palette" id="palette"></div>
+      <div class="sw off" id="offSw" title="Off (erase)">Off / erase</div>
+      <label class="chk"><input type="checkbox" id="flashChk"> Flashing (hardware flash)</label>
+      <div class="hint">Click or drag on the grid to paint. Pick the black swatch to erase. Right-click a pad to erase it.</div>
+    </div>
+
+    <div class="card">
+      <h2>Grid</h2>
+      <div class="row">
+        <button id="fillBtn">Fill all</button>
+        <button id="clearBtn">Clear all</button>
+        <button id="resendBtn">Re-send to device</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="pressPaint"> Paint when I press a pad on the hardware</label>
+    </div>
+
+    <div class="card">
+      <h2>Presets</h2>
+      <div class="row">
+        <select id="presetSel" style="flex:1;min-width:0"></select>
+        <button id="loadBtn">Load</button>
+        <button id="delBtn">Delete</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="presetName" placeholder="Preset name" style="flex:1;min-width:0">
+        <button id="saveBtn">Save</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="exportBtn">Export JSON</button>
+        <button id="importBtn">Import JSON</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="chk" style="margin:0"><input type="checkbox" id="autoLoad"> Load last layout on connect</label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Log</h2>
+      <div id="log"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+/* ---------------------------------------------------------------
+   Launchpad Mini Mk2 protocol (Launchpad S style, 2-colour LEDs)
+   - Grid pad (row 0 = top, col 0-7):    Note On ch1, note = row*16 + col
+   - Right "scene" buttons (col 8):      Note On ch1, note = row*16 + 8
+   - Top row buttons:                    Control Change ch1, CC 104..111
+   - LED velocity = 16*green + red + flags,  red/green 0..3
+        flags: 12 = normal, 8 = flashing, 0 = write to the hidden buffer
+   - Reset all LEDs:  B0 00 00      Enable flashing:  B0 00 28
+---------------------------------------------------------------- */
+const NOTE_ON = 0x90, CC = 0xB0;
+const FLAG_NORMAL = 12, FLAG_FLASH = 8;
+
+const encodeVel = (r, g, flash) => 16 * g + r + (flash ? FLAG_FLASH : FLAG_NORMAL);
+const padNote = (row, col) => row * 16 + col;
+const emptyLed = () => ({ r: 0, g: 0, f: false });
+
+/* State: grid[row][col], side[row] (col 8), top[col] */
+const state = {
+  grid: Array.from({ length: 8 }, () => Array.from({ length: 8 }, emptyLed)),
+  side: Array.from({ length: 8 }, emptyLed),
+  top: Array.from({ length: 8 }, emptyLed),
+};
+let current = { r: 3, g: 0 };
+let midiAccess = null, out = null, inp = null;
+
+const $ = id => document.getElementById(id);
+const log = msg => { const el = $('log'); el.textContent = (msg + '\n' + el.textContent).slice(0, 2000); };
+
+/* ---------- colours for on-screen display ---------- */
+function cssColour(r, g) {
+  if (!r && !g) return '#1d2027';
+  const lv = [0, 0.38, 0.68, 1];
+  const R = Math.round(255 * lv[r]), G = Math.round(235 * lv[g]);
+  return `rgb(${R},${G},20)`;
+}
+function glow(r, g) {
+  if (!r && !g) return 'inset 0 0 0 1px #0006';
+  return `0 0 14px ${cssColour(r, g)}99, inset 0 0 0 1px #fff2`;
+}
+
+/* ---------- build layout ---------- */
+const layoutEl = $('layout');
+const pads = {}; // key "t,i" | "s,i" | "g,r,c"
+function makePad(kind, a, b) {
+  const btn = document.createElement('button');
+  btn.className = 'pad' + (kind === 'g' ? '' : ' round');
+  btn.dataset.kind = kind; btn.dataset.a = a; btn.dataset.b = b ?? '';
+  btn.title = kind === 'g' ? `Pad row ${a + 1}, col ${b + 1}` : kind === 't' ? `Top button ${a + 1}` : `Scene button ${a + 1}`;
+  return btn;
+}
+for (let i = 0; i < 8; i++) { const w = document.createElement('div'); w.style.cssText = 'display:flex;align-items:center;justify-content:center'; const p = makePad('t', i); pads['t,' + i] = p; w.appendChild(p); layoutEl.appendChild(w); }
+const spacer = document.createElement('div'); layoutEl.appendChild(spacer);
+for (let r = 0; r < 8; r++) {
+  for (let c = 0; c < 8; c++) { const p = makePad('g', r, c); pads[`g,${r},${c}`] = p; layoutEl.appendChild(p); }
+  const w = document.createElement('div'); w.style.cssText = 'display:flex;align-items:center;justify-content:center';
+  const p = makePad('s', r); pads['s,' + r] = p; w.appendChild(p); layoutEl.appendChild(w);
+}
+
+function ledRef(kind, a, b) {
+  return kind === 'g' ? state.grid[a][b] : kind === 's' ? state.side[a] : state.top[a];
+}
+function render(kind, a, b) {
+  const key = kind === 'g' ? `g,${a},${b}` : `${kind},${a}`;
+  const led = ledRef(kind, a, b), el = pads[key];
+  el.style.background = cssColour(led.r, led.g);
+  el.style.boxShadow = glow(led.r, led.g);
+  el.classList.toggle('flash', led.f && (led.r || led.g));
+}
+function renderAll() {
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) render('g', r, c);
+  for (let i = 0; i < 8; i++) { render('s', i); render('t', i); }
+}
+
+/* ---------- MIDI output ---------- */
+const send = bytes => { try { out && out.send(bytes); } catch (e) { log('Send error: ' + e.message); } };
+
+function sendLed(kind, a, b) {
+  if (!out) return;
+  const led = ledRef(kind, a, b);
+  const v = (led.r || led.g) ? encodeVel(led.r, led.g, led.f) : 0;
+  if (kind === 't') send([CC, 104 + a, v]);
+  else send([NOTE_ON, padNote(a, kind === 'g' ? b : 8), v]);
+}
+function anyFlash() {
+  return [...state.grid.flat(), ...state.side, ...state.top].some(l => l.f && (l.r || l.g));
+}
+function sendAll() {
+  if (!out) return;
+  send([CC, 0, 0]);                       // reset
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) { const l = state.grid[r][c]; if (l.r || l.g) sendLed('g', r, c); }
+  for (let i = 0; i < 8; i++) { if (state.side[i].r || state.side[i].g) sendLed('s', i); if (state.top[i].r || state.top[i].g) sendLed('t', i); }
+  if (anyFlash()) send([CC, 0, 0x28]);    // enable flashing
+}
+
+/* ---------- painting ---------- */
+function paint(kind, a, b, erase) {
+  const led = ledRef(kind, a, b);
+  const useFlash = $('flashChk').checked && !erase;
+  led.r = erase ? 0 : current.r; led.g = erase ? 0 : current.g; led.f = useFlash;
+  render(kind, a, b);
+  sendLed(kind, a, b);
+  if (useFlash && (led.r || led.g)) send([CC, 0, 0x28]);
+  saveLast();
+}
+let painting = false, paintErase = false;
+layoutEl.addEventListener('pointerdown', e => {
+  const t = e.target.closest('.pad'); if (!t) return;
+  e.preventDefault();
+  painting = true; paintErase = e.button === 2;
+  paint(t.dataset.kind, +t.dataset.a, t.dataset.b === '' ? 0 : +t.dataset.b, paintErase);
+});
+layoutEl.addEventListener('pointerover', e => {
+  if (!painting) return;
+  const t = e.target.closest('.pad'); if (!t) return;
+  paint(t.dataset.kind, +t.dataset.a, t.dataset.b === '' ? 0 : +t.dataset.b, paintErase);
+});
+window.addEventListener('pointerup', () => painting = false);
+layoutEl.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- palette ---------- */
+const pal = $('palette');
+/* Columns run through the hue spectrum (red -> green); rows go dim -> bright.
+   Each entry is [red, green] brightness (0-3). */
+const FAMILIES = [
+  { name: 'Red',          c: [[1, 0], [2, 0], [3, 0]] },
+  { name: 'Orange',       c: [[2, 1], [3, 1], [3, 2]] },
+  { name: 'Amber',        c: [[1, 1], [2, 2], [3, 3]] },
+  { name: 'Yellow-green', c: [[1, 2], [1, 3], [2, 3]] },
+  { name: 'Green',        c: [[0, 1], [0, 2], [0, 3]] },
+];
+const LEVELS = ['dim', 'medium', 'bright'];
+function addSwatch(parent, r, g, title) {
+  const s = document.createElement('div');
+  s.className = 'sw'; s.style.background = cssColour(r, g);
+  s.style.boxShadow = `0 0 10px ${cssColour(r, g)}55`;
+  s.title = title; s.dataset.r = r; s.dataset.g = g;
+  s.onclick = () => { current = { r, g }; markSwatch(); };
+  parent.appendChild(s);
+}
+for (let lvl = 0; lvl < 3; lvl++) for (const fam of FAMILIES) {
+  const [r, g] = fam.c[lvl];
+  addSwatch(pal, r, g, `${fam.name} (${LEVELS[lvl]}) - R${r} G${g}`);
+}
+const offSw = $('offSw'); offSw.dataset.r = 0; offSw.dataset.g = 0;
+offSw.onclick = () => { current = { r: 0, g: 0 }; markSwatch(); };
+function markSwatch() {
+  document.querySelectorAll('.sw').forEach(s => s.classList.toggle('sel', +s.dataset.r === current.r && +s.dataset.g === current.g));
+}
+markSwatch();
+
+/* ---------- grid actions ---------- */
+$('fillBtn').onclick = () => {
+  const f = $('flashChk').checked;
+  state.grid.forEach(row => row.forEach(l => { l.r = current.r; l.g = current.g; l.f = f; }));
+  state.side.forEach(l => { l.r = current.r; l.g = current.g; l.f = f; });
+  state.top.forEach(l => { l.r = current.r; l.g = current.g; l.f = f; });
+  renderAll(); sendAll(); saveLast();
+};
+$('clearBtn').onclick = () => { applyLayout(blankLayout()); sendAll(); saveLast(); };
+$('resendBtn').onclick = sendAll;
+
+/* ---------- layout (de)serialisation ---------- */
+const blankLayout = () => ({ grid: Array.from({ length: 8 }, () => Array(8).fill([0, 0, 0])), side: Array(8).fill([0, 0, 0]), top: Array(8).fill([0, 0, 0]) });
+const pack = l => [l.r, l.g, l.f ? 1 : 0];
+const unpack = (l, v) => { l.r = (v?.[0] | 0) & 3; l.g = (v?.[1] | 0) & 3; l.f = !!v?.[2]; };
+function currentLayout() {
+  return { grid: state.grid.map(r => r.map(pack)), side: state.side.map(pack), top: state.top.map(pack) };
+}
+function applyLayout(L) {
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) unpack(state.grid[r][c], L.grid?.[r]?.[c]);
+  for (let i = 0; i < 8; i++) { unpack(state.side[i], L.side?.[i]); unpack(state.top[i], L.top?.[i]); }
+  renderAll();
+}
+
+/* ---------- presets (localStorage) ---------- */
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } },
+};
+function refreshPresets() {
+  const p = store.get('lp.presets', {});
+  const sel = $('presetSel'); sel.innerHTML = '';
+  Object.keys(p).sort().forEach(n => { const o = document.createElement('option'); o.textContent = n; sel.appendChild(o); });
+  if (!sel.children.length) { const o = document.createElement('option'); o.textContent = '(no presets yet)'; o.disabled = true; sel.appendChild(o); }
+}
+const saveLast = () => store.set('lp.last', currentLayout());
+$('saveBtn').onclick = () => {
+  const name = $('presetName').value.trim(); if (!name) return log('Enter a preset name first.');
+  const p = store.get('lp.presets', {}); p[name] = currentLayout(); store.set('lp.presets', p);
+  refreshPresets(); $('presetSel').value = name; log('Saved preset "' + name + '".');
+};
+$('loadBtn').onclick = () => {
+  const p = store.get('lp.presets', {}), n = $('presetSel').value; if (!p[n]) return;
+  applyLayout(p[n]); sendAll(); saveLast(); log('Loaded "' + n + '".');
+};
+$('delBtn').onclick = () => {
+  const p = store.get('lp.presets', {}), n = $('presetSel').value; if (!p[n]) return;
+  delete p[n]; store.set('lp.presets', p); refreshPresets();
+};
+$('exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify({ version: 1, layout: currentLayout() }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = ($('presetName').value.trim() || 'launchpad-layout') + '.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('importBtn').onclick = () => $('importFile').click();
+$('importFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const j = JSON.parse(await f.text()); applyLayout(j.layout || j); sendAll(); saveLast(); log('Imported ' + f.name); }
+  catch (err) { log('Import failed: ' + err.message); }
+  e.target.value = '';
+};
+$('autoLoad').checked = store.get('lp.autoLoad', true);
+$('autoLoad').onchange = e => store.set('lp.autoLoad', e.target.checked);
+$('pressPaint').checked = store.get('lp.pressPaint', false);
+$('pressPaint').onchange = e => store.set('lp.pressPaint', e.target.checked);
+
+/* ---------- MIDI connection ---------- */
+function setStatus(on, text) { $('dot').classList.toggle('on', on); $('statusText').textContent = text; }
+function fillPorts() {
+  if (!midiAccess) return;
+  const fill = (sel, ports) => {
+    const prev = sel.value; sel.innerHTML = '';
+    ports.forEach(p => { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.appendChild(o); });
+    const lp = [...sel.options].find(o => /launchpad/i.test(o.textContent));
+    sel.value = [...sel.options].some(o => o.value === prev) ? prev : (lp ? lp.value : sel.value);
+    if (!sel.options.length) { const o = document.createElement('option'); o.textContent = '(none found)'; sel.appendChild(o); }
+  };
+  fill($('outSel'), [...midiAccess.outputs.values()]);
+  fill($('inSel'), [...midiAccess.inputs.values()]);
+}
+async function connect() {
+  if (!navigator.requestMIDIAccess) { setStatus(false, 'Web MIDI is not supported in this browser (use Chrome or Edge)'); return; }
+  try {
+    if (!midiAccess) {
+      midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+      midiAccess.onstatechange = () => { fillPorts(); };
+    }
+    fillPorts();
+    const o = midiAccess.outputs.get($('outSel').value);
+    if (!o) { setStatus(false, 'No MIDI output found. Is the Launchpad plugged in?'); return; }
+    if (inp) inp.onmidimessage = null;
+    out = o; await out.open?.();
+    inp = midiAccess.inputs.get($('inSel').value) || null;
+    if (inp) { inp.onmidimessage = onMidi; await inp.open?.(); }
+    setStatus(true, 'Connected: ' + out.name);
+    log('Connected to ' + out.name + (inp ? ' (input: ' + inp.name + ')' : ' (no input)'));
+    if ($('autoLoad').checked) { const last = store.get('lp.last'); if (last) applyLayout(last); }
+    sendAll();
+  } catch (e) {
+    setStatus(false, 'Could not open MIDI: ' + e.message);
+    log('If another app (e.g. Midi2Macro) already has the Launchpad open, close it or see the notes about sharing the port.');
+  }
+}
+$('connectBtn').onclick = connect;
+$('outSel').onchange = () => { if (out) connect(); };
+$('inSel').onchange = () => { if (out) connect(); };
+
+/* ---------- hardware presses ---------- */
+function onMidi(ev) {
+  const [s, d1, d2] = ev.data;
+  const type = s & 0xF0;
+  let kind = null, a = 0, b = 0;
+  if (type === 0x90 || type === 0x80) {
+    const row = d1 >> 4, col = d1 & 15; if (row > 7 || col > 8) return;
+    if (col === 8) { kind = 's'; a = row; } else { kind = 'g'; a = row; b = col; }
+  } else if (type === 0xB0 && d1 >= 104 && d1 <= 111) { kind = 't'; a = d1 - 104; }
+  else return;
+  const down = type !== 0x80 && d2 > 0;
+  const el = pads[kind === 'g' ? `g,${a},${b}` : `${kind},${a}`];
+  el.classList.toggle('pressed', down);
+  if (down && $('pressPaint').checked) paint(kind, a, b, current.r === 0 && current.g === 0);
+}
+
+refreshPresets();
+renderAll();
+if (!navigator.requestMIDIAccess) setStatus(false, 'Web MIDI not supported here. Use Chrome or Edge.');
+else if (navigator.permissions?.query) {
+  // Reconnect automatically if the user already granted MIDI access.
+  navigator.permissions.query({ name: 'midi' }).then(p => { if (p.state === 'granted') connect(); }).catch(() => { });
+}
+</script>
+</body>
+</html>
